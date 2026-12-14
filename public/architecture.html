@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clinical Triage – Architecture</title>
+<style>
+  :root {
+    --bg:#f8fafc; --card:#ffffff; --ink:#0f172a; --muted:#475569; --line:#cbd5e1;
+    --blue:#2563eb; --teal:#0d9488; --violet:#7c3aed; --amber:#d97706; --rose:#e11d48; --slate:#334155;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:#0f172a; color:#fff; padding:20px 32px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+  header h1 { margin:0; font-size:20px; }
+  header a { color:#93c5fd; text-decoration:none; font-weight:600; }
+  main { max-width:1180px; margin:0 auto; padding:24px 20px 56px; }
+  nav { margin:0 0 20px; display:flex; gap:16px; flex-wrap:wrap; }
+  nav a { color:var(--blue); text-decoration:none; font-weight:600; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px 24px; margin-bottom:28px; }
+  h2 { margin:0 0 4px; font-size:19px; }
+  p.lead { margin:0 0 16px; color:var(--muted); }
+  svg { width:100%; height:auto; display:block; }
+  svg text { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  .t-title { font-size:13px; font-weight:700; fill:#0f172a; }
+  .t-sub { font-size:10.5px; fill:#475569; }
+  .t-edge { font-size:10.5px; fill:#334155; }
+  .t-layer { font-size:12px; font-weight:700; letter-spacing:.04em; fill:#fff; }
+  table { border-collapse:collapse; width:100%; font-size:14px; margin-top:8px; }
+  th,td { text-align:left; padding:7px 10px; border-bottom:1px solid #e2e8f0; vertical-align:top; }
+  th { background:#f1f5f9; }
+  code { background:#f1f5f9; padding:1px 5px; border-radius:4px; font-size:13px; }
+  .legend { display:flex; gap:18px; flex-wrap:wrap; font-size:13px; color:var(--muted); margin-top:12px; }
+  .legend span { display:inline-flex; align-items:center; gap:6px; }
+  .sw { width:26px; height:0; border-top:3px solid; display:inline-block; }
+  .sw.dash { border-top-style:dashed; }
+  footer { text-align:center; color:var(--muted); font-size:13px; margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Multi-Agent Clinical Triage – Architecture</h1>
+  <a href="/">&larr; Back to Triage Dashboard</a>
+</header>
+<main>
+  <nav>
+    <a href="#apps">1. Application &amp; service architecture</a>
+    <a href="#stack">2. Platform stack &amp; security</a>
+    <a href="#flow">3. Request flow</a>
+    <a href="/deployment-guide.html">Deployment guide &rarr;</a>
+  </nav>
+
+  <!-- ========================= DIAGRAM 1 ========================= -->
+  <section id="apps">
+    <h2>1. Application &amp; service architecture</h2>
+    <p class="lead">Apps and marketplace services in org <code>jsheth-org</code> / space <code>demo</code> and how they interact. Only the SSO gateway has a public route; every other hop uses container-to-container (C2C) networking on <code>apps.internal</code>, allowed by explicit network policies.</p>
+
+    <svg viewBox="0 0 1120 640" role="img" aria-label="Application architecture diagram">
+      <defs>
+        <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+        <marker id="arb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker>
+        <marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker>
+      </defs>
+
+      <!-- Space boundary -->
+      <rect x="150" y="18" width="955" height="604" rx="14" fill="#f8fafc" stroke="#94a3b8" stroke-dasharray="6 4"/>
+      <text x="166" y="40" class="t-sub" style="font-weight:700">Org jsheth-org / Space demo  (Tanzu Platform for Cloud Foundry)</text>
+
+      <!-- Doctor -->
+      <rect x="14" y="250" width="120" height="70" rx="10" fill="#e0f2fe" stroke="#0284c7"/>
+      <text x="74" y="280" text-anchor="middle" class="t-title">Doctor</text>
+      <text x="74" y="297" text-anchor="middle" class="t-sub">Web browser</text>
+
+      <!-- SSO gateway -->
+      <rect x="180" y="240" width="180" height="90" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+      <text x="270" y="266" text-anchor="middle" class="t-title">clinical-triage-</text>
+      <text x="270" y="282" text-anchor="middle" class="t-title">sso-gateway</text>
+      <text x="270" y="300" text-anchor="middle" class="t-sub">Spring Boot · OIDC login</text>
+      <text x="270" y="314" text-anchor="middle" class="t-sub">PUBLIC route (HTTPS)</text>
+
+      <!-- UI -->
+      <rect x="410" y="240" width="160" height="90" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+      <text x="490" y="268" text-anchor="middle" class="t-title">clinical-triage-ui</text>
+      <text x="490" y="286" text-anchor="middle" class="t-sub">React SPA · nginx</text>
+      <text x="490" y="300" text-anchor="middle" class="t-sub">proxies /api/*</text>
+      <text x="490" y="314" text-anchor="middle" class="t-sub">internal only</text>
+
+      <!-- Orchestrator -->
+      <rect x="620" y="240" width="170" height="90" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+      <text x="705" y="264" text-anchor="middle" class="t-title">triage-orchestrator-</text>
+      <text x="705" y="280" text-anchor="middle" class="t-title">agent</text>
+      <text x="705" y="298" text-anchor="middle" class="t-sub">Spring AI · A2A client</text>
+      <text x="705" y="314" text-anchor="middle" class="t-sub">internal only</text>
+
+      <!-- Pharmacist -->
+      <rect x="850" y="240" width="170" height="90" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+      <text x="935" y="264" text-anchor="middle" class="t-title">pharmacist-agent</text>
+      <text x="935" y="282" text-anchor="middle" class="t-sub">Spring AI · A2A server</text>
+      <text x="935" y="296" text-anchor="middle" class="t-sub">MCP client</text>
+      <text x="935" y="314" text-anchor="middle" class="t-sub">internal only</text>
+
+      <!-- EHR MCP -->
+      <rect x="850" y="440" width="170" height="90" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+      <text x="935" y="468" text-anchor="middle" class="t-title">ehr-mcp</text>
+      <text x="935" y="486" text-anchor="middle" class="t-sub">Spring AI MCP server</text>
+      <text x="935" y="500" text-anchor="middle" class="t-sub">tool: getPatientEhr</text>
+      <text x="935" y="514" text-anchor="middle" class="t-sub">internal only</text>
+
+      <!-- Postgres -->
+      <rect x="640" y="450" width="150" height="72" rx="10" fill="#fee2e2" stroke="#e11d48"/>
+      <text x="715" y="478" text-anchor="middle" class="t-title">ehr-postgres-db</text>
+      <text x="715" y="496" text-anchor="middle" class="t-sub">On-demand Postgres</text>
+      <text x="715" y="510" text-anchor="middle" class="t-sub">service instance</text>
+
+      <!-- MCP Gateway -->
+      <rect x="640" y="560" width="190" height="52" rx="10" fill="#f1f5f9" stroke="#64748b"/>
+      <text x="735" y="582" text-anchor="middle" class="t-title">clinical-mcp-gateway-1</text>
+      <text x="735" y="599" text-anchor="middle" class="t-sub">MCP Gateway · ehr-mcp registered</text>
+
+      <!-- SSO (UAA) -->
+      <rect x="180" y="440" width="180" height="72" rx="10" fill="#fee2e2" stroke="#e11d48"/>
+      <text x="270" y="468" text-anchor="middle" class="t-title">clinical-sso</text>
+      <text x="270" y="486" text-anchor="middle" class="t-sub">p-identity (UAA) service</text>
+      <text x="270" y="500" text-anchor="middle" class="t-sub">OIDC authorization code</text>
+
+      <!-- LLM -->
+      <rect x="410" y="100" width="260" height="76" rx="10" fill="#fee2e2" stroke="#e11d48"/>
+      <text x="540" y="128" text-anchor="middle" class="t-title">clinical-llm</text>
+      <text x="540" y="146" text-anchor="middle" class="t-sub">GenAI ai-models service · gpt-oss-20b</text>
+      <text x="540" y="160" text-anchor="middle" class="t-sub">OpenAI-compatible proxy</text>
+
+      <!-- Edges: doctor -> gateway -->
+      <line x1="134" y1="285" x2="178" y2="285" stroke="#2563eb" stroke-width="2.5" marker-end="url(#arb)"/>
+      <text x="156" y="272" text-anchor="middle" class="t-edge">HTTPS</text>
+
+      <!-- gateway -> UI -->
+      <line x1="360" y1="285" x2="408" y2="285" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
+      <text x="384" y="272" text-anchor="middle" class="t-edge">C2C</text>
+
+      <!-- UI -> orchestrator -->
+      <line x1="570" y1="285" x2="618" y2="285" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
+      <text x="594" y="272" text-anchor="middle" class="t-edge">C2C</text>
+
+      <!-- orchestrator -> pharmacist -->
+      <line x1="790" y1="285" x2="848" y2="285" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
+      <text x="819" y="262" text-anchor="middle" class="t-edge">A2A</text>
+      <text x="819" y="274" text-anchor="middle" class="t-edge">JSON-RPC</text>
+
+      <!-- pharmacist -> ehr-mcp -->
+      <line x1="935" y1="330" x2="935" y2="438" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
+      <text x="945" y="380" class="t-edge">MCP</text>
+      <text x="945" y="393" class="t-edge">streamable HTTP /mcp</text>
+
+      <!-- ehr-mcp -> postgres -->
+      <line x1="850" y1="486" x2="792" y2="486" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
+      <text x="821" y="476" text-anchor="middle" class="t-edge">JDBC</text>
+
+      <!-- gateway <-> sso -->
+      <line x1="270" y1="330" x2="270" y2="438" stroke="#e11d48" stroke-width="2" marker-start="url(#ar)" marker-end="url(#ar)"/>
+      <text x="280" y="378" class="t-edge">OIDC login /</text>
+      <text x="280" y="391" class="t-edge">token exchange</text>
+
+      <!-- orchestrator -> LLM -->
+      <path d="M705 240 L705 150 L672 150" fill="none" stroke="#7c3aed" stroke-width="2" marker-end="url(#ar)"/>
+      <text x="715" y="196" class="t-edge">chat + tool calls</text>
+
+      <!-- pharmacist -> LLM -->
+      <path d="M935 240 L935 126 L672 126" fill="none" stroke="#7c3aed" stroke-width="2" marker-end="url(#ar)"/>
+      <text x="946" y="190" class="t-edge">chat + tool calls</text>
+
+      <!-- ehr-mcp -> gateway (optional governed path) -->
+      <path d="M900 530 L900 586 L832 586" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arg)"/>
+      <text x="906" y="574" class="t-edge" fill="#64748b">bound (governed</text>
+      <text x="906" y="587" class="t-edge" fill="#64748b">MCP route)</text>
+
+      <!-- Network policy badges -->
+      <g font-size="10">
+        <rect x="396" y="338" width="0" height="0"/>
+      </g>
+    </svg>
+
+    <div class="legend">
+      <span><i class="sw" style="border-color:#2563eb"></i> Public HTTPS (only the SSO gateway)</span>
+      <span><i class="sw" style="border-color:#334155"></i> Internal C2C, allowed by network policy</span>
+      <span><i class="sw" style="border-color:#e11d48"></i> Identity (OIDC)</span>
+      <span><i class="sw dash" style="border-color:#94a3b8"></i> Bound, not on the request path today</span>
+    </div>
+
+    <table>
+      <tr><th>Component</th><th>Type</th><th>Route</th><th>Notes</th></tr>
+      <tr><td><code>clinical-triage-sso-gateway</code></td><td>App</td><td>Public</td><td>Requires an authenticated SSO session for every request; forwards to the UI.</td></tr>
+      <tr><td><code>clinical-triage-ui</code></td><td>App (nginx)</td><td><code>clinical-triage-ui.apps.internal</code></td><td>Serves the SPA and proxies <code>/api/</code> to the orchestrator.</td></tr>
+      <tr><td><code>triage-orchestrator-agent</code></td><td>App</td><td><code>triage-orchestrator-agent.apps.internal</code></td><td>Plans the case, calls the pharmacist via A2A, summarizes with the LLM.</td></tr>
+      <tr><td><code>pharmacist-agent</code></td><td>App</td><td><code>pharmacist-agent.apps.internal</code></td><td>A2A server; validates prescriptions using EHR data fetched over MCP.</td></tr>
+      <tr><td><code>ehr-mcp</code></td><td>App</td><td><code>ehr-mcp.apps.internal</code></td><td>MCP server exposing patient EHR tools backed by Postgres.</td></tr>
+      <tr><td><code>ehr-postgres-db</code></td><td>Service (Postgres)</td><td>—</td><td>Patient records; bound to <code>ehr-mcp</code> only.</td></tr>
+      <tr><td><code>clinical-llm</code></td><td>Service (GenAI)</td><td>—</td><td>Bound to the orchestrator and the pharmacist.</td></tr>
+      <tr><td><code>clinical-sso</code></td><td>Service (p-identity)</td><td>—</td><td>Bound to the SSO gateway.</td></tr>
+      <tr><td><code>clinical-mcp-gateway-1</code></td><td>Service (MCP Gateway)</td><td>—</td><td><code>ehr-mcp</code> is registered; the agent currently calls <code>ehr-mcp</code> directly over C2C.</td></tr>
+    </table>
+  </section>
+
+  <!-- ========================= DIAGRAM 2 ========================= -->
+  <section id="stack">
+    <h2>2. Platform stack &amp; security</h2>
+    <p class="lead">Tanzu Platform for Cloud Foundry running on VMware Cloud Foundation (VCF), with the clinical triage workload on top and the security controls applied at each layer.</p>
+
+    <svg viewBox="0 0 1120 700" role="img" aria-label="Platform stack diagram">
+      <!-- Layer 1: Apps -->
+      <rect x="20" y="10" width="820" height="26" rx="6" fill="#2563eb"/>
+      <text x="34" y="28" class="t-layer">CLINICAL TRIAGE WORKLOAD  (org jsheth-org / space demo)</text>
+      <rect x="20" y="40" width="820" height="150" fill="#eff6ff" stroke="#2563eb"/>
+      <g class="t-title">
+        <rect x="36" y="54" width="150" height="46" rx="8" fill="#dbeafe" stroke="#2563eb"/><text x="111" y="73" text-anchor="middle" class="t-title">SSO gateway</text><text x="111" y="89" text-anchor="middle" class="t-sub">public entry</text>
+        <rect x="196" y="54" width="150" height="46" rx="8" fill="#dcfce7" stroke="#16a34a"/><text x="271" y="73" text-anchor="middle" class="t-title">Triage UI</text><text x="271" y="89" text-anchor="middle" class="t-sub">nginx · internal</text>
+        <rect x="356" y="54" width="160" height="46" rx="8" fill="#ede9fe" stroke="#7c3aed"/><text x="436" y="73" text-anchor="middle" class="t-title">Orchestrator agent</text><text x="436" y="89" text-anchor="middle" class="t-sub">internal</text>
+        <rect x="526" y="54" width="150" height="46" rx="8" fill="#ede9fe" stroke="#7c3aed"/><text x="601" y="73" text-anchor="middle" class="t-title">Pharmacist agent</text><text x="601" y="89" text-anchor="middle" class="t-sub">internal</text>
+        <rect x="686" y="54" width="140" height="46" rx="8" fill="#fef3c7" stroke="#d97706"/><text x="756" y="73" text-anchor="middle" class="t-title">EHR MCP server</text><text x="756" y="89" text-anchor="middle" class="t-sub">internal</text>
+      </g>
+      <text x="36" y="124" class="t-sub" style="font-weight:700">Bound services</text>
+      <g>
+        <rect x="36" y="132" width="150" height="40" rx="8" fill="#fee2e2" stroke="#e11d48"/><text x="111" y="156" text-anchor="middle" class="t-title">p-identity (SSO)</text>
+        <rect x="196" y="132" width="150" height="40" rx="8" fill="#fee2e2" stroke="#e11d48"/><text x="271" y="156" text-anchor="middle" class="t-title">GenAI ai-models</text>
+        <rect x="356" y="132" width="160" height="40" rx="8" fill="#fee2e2" stroke="#e11d48"/><text x="436" y="156" text-anchor="middle" class="t-title">MCP Gateway</text>
+        <rect x="526" y="132" width="150" height="40" rx="8" fill="#fee2e2" stroke="#e11d48"/><text x="601" y="156" text-anchor="middle" class="t-title">Postgres (on-demand)</text>
+      </g>
+
+      <!-- Layer 2: Tanzu Platform -->
+      <rect x="20" y="204" width="820" height="26" rx="6" fill="#0d9488"/>
+      <text x="34" y="222" class="t-layer">TANZU PLATFORM FOR CLOUD FOUNDRY</text>
+      <rect x="20" y="234" width="820" height="170" fill="#f0fdfa" stroke="#0d9488"/>
+      <g>
+        <rect x="36" y="248" width="190" height="64" rx="8" fill="#ccfbf1" stroke="#0d9488"/><text x="131" y="272" text-anchor="middle" class="t-title">Gorouter</text><text x="131" y="289" text-anchor="middle" class="t-sub">TLS termination · routing</text>
+        <rect x="236" y="248" width="190" height="64" rx="8" fill="#ccfbf1" stroke="#0d9488"/><text x="331" y="272" text-anchor="middle" class="t-title">Diego cells</text><text x="331" y="289" text-anchor="middle" class="t-sub">isolated app containers</text>
+        <rect x="436" y="248" width="190" height="64" rx="8" fill="#ccfbf1" stroke="#0d9488"/><text x="531" y="272" text-anchor="middle" class="t-title">Silk C2C networking</text><text x="531" y="289" text-anchor="middle" class="t-sub">network policies (default deny)</text>
+        <rect x="636" y="248" width="190" height="64" rx="8" fill="#ccfbf1" stroke="#0d9488"/><text x="731" y="272" text-anchor="middle" class="t-title">Java buildpack · nginx</text><text x="731" y="289" text-anchor="middle" class="t-sub">patched, offline buildpacks</text>
+        <rect x="36" y="324" width="190" height="64" rx="8" fill="#ccfbf1" stroke="#0d9488"/><text x="131" y="348" text-anchor="middle" class="t-title">UAA / SSO</text><text x="131" y="365" text-anchor="middle" class="t-sub">users · OIDC · tokens</text>
+        <rect x="236" y="324" width="190" height="64" rx="8" fill="#ccfbf1" stroke="#0d9488"/><text x="331" y="348" text-anchor="middle" class="t-title">CredHub</text><text x="331" y="365" text-anchor="middle" class="t-sub">encrypted service credentials</text>
+        <rect x="436" y="324" width="190" height="64" rx="8" fill="#ccfbf1" stroke="#0d9488"/><text x="531" y="348" text-anchor="middle" class="t-title">Service brokers</text><text x="531" y="365" text-anchor="middle" class="t-sub">GenAI · Postgres · identity</text>
+        <rect x="636" y="324" width="190" height="64" rx="8" fill="#ccfbf1" stroke="#0d9488"/><text x="731" y="348" text-anchor="middle" class="t-title">Cloud Controller · BOSH</text><text x="731" y="365" text-anchor="middle" class="t-sub">RBAC · lifecycle · upgrades</text>
+      </g>
+
+      <!-- Layer 3: VCF -->
+      <rect x="20" y="418" width="820" height="26" rx="6" fill="#7c3aed"/>
+      <text x="34" y="436" class="t-layer">VMWARE CLOUD FOUNDATION (VCF)</text>
+      <rect x="20" y="448" width="820" height="120" fill="#f5f3ff" stroke="#7c3aed"/>
+      <g>
+        <rect x="36" y="462" width="190" height="42" rx="8" fill="#ede9fe" stroke="#7c3aed"/><text x="131" y="487" text-anchor="middle" class="t-title">vSphere (ESXi · vCenter)</text>
+        <rect x="236" y="462" width="190" height="42" rx="8" fill="#ede9fe" stroke="#7c3aed"/><text x="331" y="487" text-anchor="middle" class="t-title">vSAN storage</text>
+        <rect x="436" y="462" width="190" height="42" rx="8" fill="#ede9fe" stroke="#7c3aed"/><text x="531" y="487" text-anchor="middle" class="t-title">NSX networking</text>
+        <rect x="636" y="462" width="190" height="42" rx="8" fill="#ede9fe" stroke="#7c3aed"/><text x="731" y="487" text-anchor="middle" class="t-title">SDDC Manager / VCF Ops</text>
+        <text x="36" y="535" class="t-sub">Workload domain with lifecycle-managed compute, storage and network; NSX segmentation and firewalling beneath the platform.</text>
+      </g>
+
+      <!-- Layer 4: Hardware -->
+      <rect x="20" y="582" width="820" height="26" rx="6" fill="#334155"/>
+      <text x="34" y="600" class="t-layer">PHYSICAL INFRASTRUCTURE</text>
+      <rect x="20" y="612" width="820" height="50" fill="#f1f5f9" stroke="#334155"/>
+      <text x="430" y="642" text-anchor="middle" class="t-title">x86 servers · storage · top-of-rack network</text>
+
+      <!-- Security column -->
+      <rect x="870" y="10" width="230" height="652" rx="10" fill="#fff7ed" stroke="#d97706"/>
+      <text x="985" y="34" text-anchor="middle" class="t-title" style="font-size:14px">Security controls</text>
+      <g class="t-sub" style="font-size:11.5px">
+        <text x="884" y="64" style="font-weight:700;fill:#9a3412">Edge &amp; identity</text>
+        <text x="884" y="80">• TLS at Gorouter, HTTPS only</text>
+        <text x="884" y="95">• SSO (OIDC) required for every</text>
+        <text x="894" y="109">request; one public route</text>
+
+        <text x="884" y="140" style="font-weight:700;fill:#9a3412">Network</text>
+        <text x="884" y="156">• Apps on apps.internal only</text>
+        <text x="884" y="171">• C2C default deny; explicit</text>
+        <text x="894" y="185">policies per hop, per port:</text>
+        <text x="894" y="200">UI→orchestrator→pharmacist</text>
+        <text x="894" y="214">→ehr-mcp, gateway→UI</text>
+        <text x="884" y="232">• NSX segmentation beneath</text>
+
+        <text x="884" y="264" style="font-weight:700;fill:#9a3412">Secrets &amp; data</text>
+        <text x="884" y="280">• Service credentials bound at</text>
+        <text x="894" y="294">runtime via CredHub; none in</text>
+        <text x="894" y="308">source or images</text>
+        <text x="884" y="324">• Postgres reachable only by</text>
+        <text x="894" y="338">the ehr-mcp binding</text>
+
+        <text x="884" y="370" style="font-weight:700;fill:#9a3412">Workload isolation</text>
+        <text x="884" y="386">• Each app in its own container</text>
+        <text x="884" y="401">• Org/space RBAC via UAA</text>
+        <text x="884" y="416">• Hardened, patched buildpacks</text>
+
+        <text x="884" y="448" style="font-weight:700;fill:#9a3412">AI governance</text>
+        <text x="884" y="464">• LLM access via GenAI proxy</text>
+        <text x="894" y="478">(no direct keys to providers)</text>
+        <text x="884" y="494">• MCP Gateway to govern and</text>
+        <text x="894" y="508">observe tool access</text>
+
+        <text x="884" y="540" style="font-weight:700;fill:#9a3412">Infrastructure</text>
+        <text x="884" y="556">• VCF lifecycle-managed, patched</text>
+        <text x="884" y="571">• vSAN / NSX policy</text>
+      </g>
+      <text x="985" y="640" text-anchor="middle" class="t-sub" style="font-style:italic">Defense in depth, edge to hardware</text>
+    </svg>
+  </section>
+
+  <!-- ========================= FLOW ========================= -->
+  <section id="flow">
+    <h2>3. Request flow</h2>
+    <p class="lead">What happens when a doctor submits a case from the dashboard.</p>
+    <table>
+      <tr><th>#</th><th>Step</th></tr>
+      <tr><td>1</td><td>The doctor opens the public URL. The SSO gateway has no session, so it redirects to the platform login (OIDC authorization code flow with <code>clinical-sso</code>).</td></tr>
+      <tr><td>2</td><td>After login, the gateway forwards requests to <code>clinical-triage-ui</code> over C2C. The SPA loads.</td></tr>
+      <tr><td>3</td><td>Submitting a case calls <code>POST /api/triage/evaluate</code>. The gateway forwards it and nginx proxies it to the triage orchestrator.</td></tr>
+      <tr><td>4</td><td>The orchestrator asks the LLM to plan, then calls its A2A tool: it fetches the pharmacist's agent card and sends a JSON-RPC task.</td></tr>
+      <tr><td>5</td><td>The pharmacist agent asks the LLM, which calls the <code>getPatientEhr</code> tool on <code>ehr-mcp</code> over MCP (streamable HTTP).</td></tr>
+      <tr><td>6</td><td><code>ehr-mcp</code> reads allergies, conditions and medications from Postgres and returns them.</td></tr>
+      <tr><td>7</td><td>The pharmacist returns a safety verdict (for example, rejecting amoxicillin for a penicillin allergy). The orchestrator summarizes it and the answer flows back to the UI.</td></tr>
+    </table>
+  </section>
+
+  <footer>Generated for the Clinical Triage demo · Tanzu Platform on VMware Cloud Foundation</footer>
+</main>
+</body>
+</html>

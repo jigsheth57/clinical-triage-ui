@@ -1,0 +1,12 @@
+---
+applications:
+  # ============================================================================
+  # 4. Clinical Triage UI (React SPA served by nginx, proxies /api to the orchestrator)
+  # ============================================================================
+  - name: clinical-triage-ui
+    path: ./deploy
+    buildpacks:
+      - nginx_buildpack
+    memory: 128M
+    instances: 1
+    random-route: true
