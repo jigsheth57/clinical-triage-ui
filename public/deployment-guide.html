@@ -169,9 +169,8 @@ cf add-network-policy triage-orchestrator-agent pharmacist-agent --protocol tcp 
   <p>React SPA served by the <code>nginx_buildpack</code>. nginx proxies <code>/api/</code> to the orchestrator over C2C, so the browser never calls it directly and no CORS setup is needed.</p>
   <pre><code>cd clinical-triage-ui
 npm ci
-npm run build
-rm -rf deploy/public &amp;&amp; mkdir -p deploy/public &amp;&amp; cp -R dist/* deploy/public/
-# deploy/ also holds nginx.conf (proxy_pass http://triage-orchestrator-agent.apps.internal:8080) and mime.types
+./scripts/stage.sh                               # runs npm run build, then stages dist/ + nginx/nginx.conf + nginx/mime.types into ./deploy
+# nginx/nginx.conf proxies /api/ to http://triage-orchestrator-agent.apps.internal:8080
 
 cf map-route triage-orchestrator-agent apps.internal --hostname triage-orchestrator-agent
 cf push                                          # manifest.yaml: nginx_buildpack, path ./deploy, 128M
