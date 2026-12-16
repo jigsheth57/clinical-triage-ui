@@ -22,14 +22,14 @@ This service is one component of the **Multi-Agent Clinical Triage System**. The
 Browser ─SSO─> clinical-triage-sso-gateway ─> clinical-triage-ui ─> triage-orchestrator-agent
                 (p-identity)                    (React + nginx)       │ A2A (JSON-RPC)
                                                                       v
-                                                               pharmacist-agent ─MCP─> ehr-mcp-server ─> Postgres
+                                                               pharmacist-agent ─MCP─> mcp-gateway ─> ehr-mcp-server ─> Postgres
                                                                       │
                                                                clinical-llm (ai-models, OpenAI-compatible)
 ```
 
-All service-to-service traffic uses internal `*.apps.internal` routes (container-to-container), each hop allowed by an explicit `cf add-network-policy`. Only the SSO gateway has a public route.
+The pharmacist reaches EHR tools only via the MCP Gateway (no direct network policy to ehr-mcp). All service-to-service traffic uses internal `*.apps.internal` routes (container-to-container), each hop allowed by an explicit `cf add-network-policy`. Only the SSO gateway has a public route.
 
-**Role here:** presentation tier. Served by nginx at `clinical-triage-ui.apps.internal`; nginx proxies `/api/` to `triage-orchestrator-agent.apps.internal:8080`. Users reach it only through `clinical-triage-sso-gateway`.
+**Role here:** presentation tier. Served by nginx at `clinical-triage-ui.apps.internal`; nginx proxies `/api/` to `https://triage-orchestrator-agent.apps.internal:61443`. Users reach it only through `clinical-triage-sso-gateway`.
 
 ## Develop
 
@@ -44,5 +44,5 @@ npm run dev
 npm ci
 ./scripts/stage.sh     # builds, then stages dist/ + nginx/nginx.conf + nginx/mime.types into ./deploy
 cf push                # manifest.yaml (nginx_buildpack, internal route)
-cf add-network-policy clinical-triage-ui triage-orchestrator-agent --protocol tcp --port 8080
+cf add-network-policy clinical-triage-ui triage-orchestrator-agent --protocol tcp --port 61443
 ```

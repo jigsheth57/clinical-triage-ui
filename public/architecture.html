@@ -102,7 +102,7 @@
       <!-- EHR MCP -->
       <rect x="850" y="440" width="170" height="90" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
       <text x="935" y="468" text-anchor="middle" class="t-title">ehr-mcp</text>
-      <text x="935" y="486" text-anchor="middle" class="t-sub">Spring AI MCP server</text>
+      <text x="935" y="486" text-anchor="middle" class="t-sub">MCP server (stateless)</text>
       <text x="935" y="500" text-anchor="middle" class="t-sub">tool: getPatientEhr</text>
       <text x="935" y="514" text-anchor="middle" class="t-sub">internal only</text>
 
@@ -115,7 +115,7 @@
       <!-- MCP Gateway -->
       <rect x="640" y="560" width="190" height="52" rx="10" fill="#f1f5f9" stroke="#64748b"/>
       <text x="735" y="582" text-anchor="middle" class="t-title">clinical-mcp-gateway-1</text>
-      <text x="735" y="599" text-anchor="middle" class="t-sub">MCP Gateway · ehr-mcp registered</text>
+      <text x="735" y="599" text-anchor="middle" class="t-sub">MCP Gateway · only path to ehr-mcp</text>
 
       <!-- SSO (UAA) -->
       <rect x="180" y="440" width="180" height="72" rx="10" fill="#fee2e2" stroke="#e11d48"/>
@@ -146,10 +146,10 @@
       <text x="819" y="262" text-anchor="middle" class="t-edge">A2A</text>
       <text x="819" y="274" text-anchor="middle" class="t-edge">JSON-RPC</text>
 
-      <!-- pharmacist -> ehr-mcp -->
-      <line x1="935" y1="330" x2="935" y2="438" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
-      <text x="945" y="380" class="t-edge">MCP</text>
-      <text x="945" y="393" class="t-edge">streamable HTTP /mcp</text>
+      <!-- pharmacist -> MCP gateway (the ONLY path to ehr-mcp) -->
+      <path d="M1020 285 L1070 285 L1070 586 L832 586" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
+      <text x="1062" y="380" text-anchor="end" class="t-edge">MCP via gateway</text>
+      <text x="1062" y="393" text-anchor="end" class="t-edge">/ehr-mcp/mcp</text>
 
       <!-- ehr-mcp -> postgres -->
       <line x1="850" y1="486" x2="792" y2="486" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
@@ -168,10 +168,9 @@
       <path d="M935 240 L935 126 L672 126" fill="none" stroke="#7c3aed" stroke-width="2" marker-end="url(#ar)"/>
       <text x="946" y="190" class="t-edge">chat + tool calls</text>
 
-      <!-- ehr-mcp -> gateway (optional governed path) -->
-      <path d="M900 530 L900 586 L832 586" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arg)"/>
-      <text x="906" y="574" class="t-edge" fill="#64748b">bound (governed</text>
-      <text x="906" y="587" class="t-edge" fill="#64748b">MCP route)</text>
+      <!-- gateway -> ehr-mcp (proxied upstream) -->
+      <path d="M815 560 L815 508 L848 508" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
+      <text x="880" y="552" class="t-edge">proxied upstream</text>
 
       <!-- Network policy badges -->
       <g font-size="10">
@@ -183,7 +182,6 @@
       <span><i class="sw" style="border-color:#2563eb"></i> Public HTTPS (only the SSO gateway)</span>
       <span><i class="sw" style="border-color:#334155"></i> Internal C2C, allowed by network policy</span>
       <span><i class="sw" style="border-color:#e11d48"></i> Identity (OIDC)</span>
-      <span><i class="sw dash" style="border-color:#94a3b8"></i> Bound, not on the request path today</span>
     </div>
 
     <table>
@@ -191,12 +189,12 @@
       <tr><td><code>clinical-triage-sso-gateway</code></td><td>App</td><td>Public</td><td>Requires an authenticated SSO session for every request; forwards to the UI.</td></tr>
       <tr><td><code>clinical-triage-ui</code></td><td>App (nginx)</td><td><code>clinical-triage-ui.apps.internal</code></td><td>Serves the SPA and proxies <code>/api/</code> to the orchestrator.</td></tr>
       <tr><td><code>triage-orchestrator-agent</code></td><td>App</td><td><code>triage-orchestrator-agent.apps.internal</code></td><td>Plans the case, calls the pharmacist via A2A, summarizes with the LLM.</td></tr>
-      <tr><td><code>pharmacist-agent</code></td><td>App</td><td><code>pharmacist-agent.apps.internal</code></td><td>A2A server; validates prescriptions using EHR data fetched over MCP.</td></tr>
+      <tr><td><code>pharmacist-agent</code></td><td>App</td><td><code>pharmacist-agent.apps.internal</code></td><td>A2A server; validates prescriptions using EHR data fetched over MCP through the MCP Gateway.</td></tr>
       <tr><td><code>ehr-mcp</code></td><td>App</td><td><code>ehr-mcp.apps.internal</code></td><td>MCP server exposing patient EHR tools backed by Postgres.</td></tr>
       <tr><td><code>ehr-postgres-db</code></td><td>Service (Postgres)</td><td>—</td><td>Patient records; bound to <code>ehr-mcp</code> only.</td></tr>
       <tr><td><code>clinical-llm</code></td><td>Service (GenAI)</td><td>—</td><td>Bound to the orchestrator and the pharmacist.</td></tr>
       <tr><td><code>clinical-sso</code></td><td>Service (p-identity)</td><td>—</td><td>Bound to the SSO gateway.</td></tr>
-      <tr><td><code>clinical-mcp-gateway-1</code></td><td>Service (MCP Gateway)</td><td>—</td><td><code>ehr-mcp</code> is registered; the agent currently calls <code>ehr-mcp</code> directly over C2C.</td></tr>
+      <tr><td><code>clinical-mcp-gateway-1</code></td><td>Service (MCP Gateway)</td><td>—</td><td><code>ehr-mcp</code> is registered; the pharmacist agent reaches <code>ehr-mcp</code> <strong>only</strong> through this gateway (<code>&lt;gateway&gt;/ehr-mcp/mcp</code>); there is no direct network policy to <code>ehr-mcp</code>.</td></tr>
     </table>
   </section>
 
@@ -272,7 +270,7 @@
         <text x="884" y="171">• C2C default deny; explicit</text>
         <text x="894" y="185">policies per hop, per port:</text>
         <text x="894" y="200">UI→orchestrator→pharmacist</text>
-        <text x="894" y="214">→ehr-mcp, gateway→UI</text>
+        <text x="894" y="214">→gateway→ehr-mcp, SSO gw→UI</text>
         <text x="884" y="232">• NSX segmentation beneath</text>
 
         <text x="884" y="264" style="font-weight:700;fill:#9a3412">Secrets &amp; data</text>
@@ -309,9 +307,9 @@
       <tr><th>#</th><th>Step</th></tr>
       <tr><td>1</td><td>The doctor opens the public URL. The SSO gateway has no session, so it redirects to the platform login (OIDC authorization code flow with <code>clinical-sso</code>).</td></tr>
       <tr><td>2</td><td>After login, the gateway forwards requests to <code>clinical-triage-ui</code> over C2C. The SPA loads.</td></tr>
-      <tr><td>3</td><td>Submitting a case calls <code>POST /api/triage/evaluate</code>. The gateway forwards it and nginx proxies it to the triage orchestrator.</td></tr>
+      <tr><td>3</td><td>Submitting a case calls <code>POST /api/triage/jobs</code> (returns a job id) and the UI polls <code>GET /api/triage/jobs/{id}</code>, so long evaluations stay under the router's 60 s limit. The SSO gateway forwards each call and nginx proxies it to the triage orchestrator.</td></tr>
       <tr><td>4</td><td>The orchestrator asks the LLM to plan, then calls its A2A tool: it fetches the pharmacist's agent card and sends a JSON-RPC task.</td></tr>
-      <tr><td>5</td><td>The pharmacist agent asks the LLM, which calls the <code>getPatientEhr</code> tool on <code>ehr-mcp</code> over MCP (streamable HTTP).</td></tr>
+      <tr><td>5</td><td>The pharmacist agent asks the LLM, which calls the <code>getPatientEhr</code> tool on <code>ehr-mcp</code> over MCP (streamable HTTP) <strong>via the MCP Gateway</strong>, which proxies to <code>ehr-mcp</code>.</td></tr>
       <tr><td>6</td><td><code>ehr-mcp</code> reads allergies, conditions and medications from Postgres and returns them.</td></tr>
       <tr><td>7</td><td>The pharmacist returns a safety verdict (for example, rejecting amoxicillin for a penicillin allergy). The orchestrator summarizes it and the answer flows back to the UI.</td></tr>
     </table>

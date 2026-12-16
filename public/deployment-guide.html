@@ -41,217 +41,153 @@
 </header>
 <main>
 
-<p>This guide deploys the five applications and four marketplace services in dependency order on Tanzu Platform for Cloud Foundry. Target: org <code>jsheth-org</code>, space <code>demo</code>. Each step ends with a check. Repositories are siblings under <code>~/Documents/GitHub/</code>.</p>
+<p>Deploys the five applications and four platform services, in dependency order, on Tanzu Platform for Cloud Foundry. Each step ends with a check. Repositories are siblings under <code>~/Documents/GitHub/</code>. Replace <code>&lt;apps-domain&gt;</code> with your platform's apps domain (for example <code>apps.west.tnz-field-epc.lvn.broadcom.net</code>).</p>
+<div class="note"><strong>Internal traffic:</strong> the UI-to-orchestrator and orchestrator-to-pharmacist hops use HTTPS on the platform's secure container-to-container port <code>61443</code>, so those network policies and URLs use <code>61443</code>. The SSO gateway reaches the UI over HTTP on <code>8080</code>.</div>
 
 <div class="toc">
   <strong>Contents</strong>
   <ol>
-    <li><a href="#s0">Prerequisites</a></li>
-    <li><a href="#s1">Create the platform services</a></li>
-    <li><a href="#s2">Deploy ehr-mcp (MCP server)</a></li>
-    <li><a href="#s3">Bind ehr-mcp to the MCP Gateway</a></li>
-    <li><a href="#s4">Deploy pharmacist-agent</a></li>
-    <li><a href="#s5">Deploy triage-orchestrator-agent</a></li>
-    <li><a href="#s6">Deploy clinical-triage-ui</a></li>
-    <li><a href="#s7">Deploy the SSO gateway</a></li>
-    <li><a href="#s8">Lock down: internal routes only</a></li>
-    <li><a href="#s9">End-to-end verification</a></li>
-    <li><a href="#s10">Troubleshooting</a></li>
+    <li><a href="#s1">Prerequisites</a></li>
+    <li><a href="#s2">Create the platform services</a></li>
+    <li><a href="#s3">Deploy ehr-mcp</a></li>
+    <li><a href="#s4">Register ehr-mcp with the MCP Gateway</a></li>
+    <li><a href="#s5">Deploy pharmacist-agent</a></li>
+    <li><a href="#s6">Deploy triage-orchestrator-agent</a></li>
+    <li><a href="#s7">Deploy clinical-triage-ui</a></li>
+    <li><a href="#s8">Deploy clinical-triage-sso-gateway</a></li>
+    <li><a href="#s9">Verify the deployment</a></li>
   </ol>
 </div>
 
-<section id="s0">
-  <h2><span class="n">0</span> Prerequisites</h2>
-  <table>
-    <tr><th>Need</th><th>Detail</th></tr>
-    <tr><td>CF CLI, logged in</td><td><code>cf login</code>, then <code>cf target -o jsheth-org -s demo</code></td></tr>
-    <tr><td>JDK 17 for builds</td><td>The apps target Java 17. Build with JDK 17 (OpenRewrite and the Advisor CLI do not work on JDK 27).</td></tr>
-    <tr><td>Maven, Node 20+</td><td>Maven for the Java apps; Node and npm for the UI.</td></tr>
-    <tr><td>Maven credentials (optional)</td><td>Only for the Spring Application Advisor. <code>~/.m2/settings.xml</code> must be valid XML (a stray <code>&gt;</code> after <code>&lt;/password&gt;</code> breaks the CLI).</td></tr>
-  </table>
+<section id="s1">
+  <h2><span class="n">1</span> Prerequisites</h2>
+  <ul>
+    <li>CF CLI v8 or later, Maven, JDK 17, Node 20 or later.</li>
+    <li>Access to the target org and space.</li>
+  </ul>
   <pre><code>export JAVA_HOME=$(/usr/libexec/java_home -v 17)
 export PATH=$JAVA_HOME/bin:$PATH
-cf target</code></pre>
-  <h3>Optional: keep Spring patched (Application Advisor)</h3>
-  <pre><code>cd ehr-mcp-server
-advisor patch apply        # applies latest patch-level upgrades (Boot 4.1.2 → 4.1.3, Spring AI 2.0.1 → 2.0.3)
-mvn -B verify</code></pre>
-</section>
 
-<section id="s1">
-  <h2><span class="n">1</span> Create the platform services</h2>
-  <p>Create these first; apps bind to them at push time.</p>
-  <pre><code>cf marketplace                                   # confirm offerings exist
-
-cf create-service postgres    on-demand-postgres-db ehr-postgres-db
-cf create-service ai-models   chat-and-tools-prod   clinical-llm
-cf create-service mcp-gateway gateway               clinical-mcp-gateway-1
-cf create-service p-identity  uaa                   clinical-sso
-
-cf services                                      # wait until every row shows "create succeeded"</code></pre>
-  <div class="warn"><strong>Name clash:</strong> <code>clinical-mcp-gateway</code> failed because the broker's backing app and route for that name already existed in a broker-managed space. Use a different name (we used <code>clinical-mcp-gateway-1</code>) and do not delete resources in another space.</div>
-  <div class="note"><code>ehr-postgres-db</code> already existed in this environment, so its create command is the standard form for the plan shown in <code>cf services</code>.</div>
+cf login -a https://api.sys.&lt;platform-domain&gt;
+cf target -o jsheth-org -s demo</code></pre>
+  <p class="ok">Check: <code>cf target</code> shows the org and space.</p>
 </section>
 
 <section id="s2">
-  <h2><span class="n">2</span> Deploy ehr-mcp (MCP server)</h2>
-  <p>Spring AI MCP server backed by Postgres. It exposes the <code>getPatientEhr</code> tool at <code>/mcp</code> (streamable HTTP).</p>
-  <h3>Requirements that must be in the repo</h3>
-  <ul>
-    <li><code>spring-boot-maven-plugin</code> in <code>pom.xml</code> (without it the jar is a 12 KB plain jar and staging fails with "No container can run this application").</li>
-    <li>A <code>ToolCallbackProvider</code> bean registering <code>EhrTools</code> (otherwise the server starts with zero tools).</li>
-    <li><code>spring.ai.mcp.server.protocol: STREAMABLE</code> and <code>streamable-http.mcp-endpoint: /mcp</code> (the MCP Gateway expects streamable HTTP on <code>/mcp</code>, not SSE).</li>
-  </ul>
-  <pre><code>cd ehr-mcp-server
-mvn -B clean package
-cf push                                          # manifest.yaml: name ehr-mcp, 768mb, route ehr-mcp.apps.internal, binds ehr-postgres-db</code></pre>
-  <div class="warn"><strong>Route conflict:</strong> <code>ehr-mcp-server.apps.internal</code> was held by an unused route in another space, so CF refused it. The manifest uses <code>ehr-mcp.apps.internal</code> instead.</div>
-  <p class="ok">Check:</p>
-  <pre><code>cf app ehr-mcp                                   # 1/1 running
-cf logs ehr-mcp --recent | grep "Registered tools"   # Registered tools: 2</code></pre>
+  <h2><span class="n">2</span> Create the platform services</h2>
+  <pre><code>cf create-service postgres    on-demand-postgres-db ehr-postgres-db
+cf create-service ai-models   chat-and-tools-prod   clinical-llm
+cf create-service mcp-gateway gateway               clinical-mcp-gateway-1
+cf create-service p-identity  uaa                   clinical-sso</code></pre>
+  <p class="ok">Check: <code>cf services</code> shows <code>create succeeded</code> for all four.</p>
+  <p>Note the gateway's dashboard URL; it is used in step 5.</p>
+  <pre><code>cf service clinical-mcp-gateway-1 | grep "dashboard url"</code></pre>
 </section>
 
 <section id="s3">
-  <h2><span class="n">3</span> Bind ehr-mcp to the MCP Gateway</h2>
-  <pre><code>cf bind-service ehr-mcp clinical-mcp-gateway-1 \
-  -c '{"auth":{"mode":"forward_token"},"metadata":{"description":"Hospital EHR MCP server"}}'
-
-cf service clinical-mcp-gateway-1                # wait for the binding: "create succeeded"
-cf restage ehr-mcp --strategy rolling</code></pre>
-  <div class="note">The gateway proxies the server at <code>&lt;gateway-url&gt;/ehr-mcp/mcp</code>. <code>forward_token</code> forwards the caller's bearer token unchanged; the app itself does not validate it. For production, use <code>auth.service-instance</code> with an identity provider.</div>
+  <h2><span class="n">3</span> Deploy ehr-mcp</h2>
+  <p>MCP server exposing the patient EHR tools, backed by <code>ehr-postgres-db</code>. Internal route only: <code>ehr-mcp.apps.internal</code>.</p>
+  <pre><code>cd ehr-mcp-server
+mvn -B clean package
+cf push</code></pre>
   <p class="ok">Check:</p>
-  <pre><code>curl -s -X POST https://clinical-mcp-gateway-1.apps.west.tnz-field-epc.lvn.broadcom.net/ehr-mcp/mcp \
-  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}'</code></pre>
+  <pre><code>cf app ehr-mcp                                       # 1/1 running, route ehr-mcp.apps.internal
+cf logs ehr-mcp --recent | grep "Registered tools"   # Registered tools: 2</code></pre>
 </section>
 
 <section id="s4">
-  <h2><span class="n">4</span> Deploy pharmacist-agent</h2>
-  <p>A2A server and MCP client. Uses <code>clinical-llm</code> for reasoning and calls <code>ehr-mcp</code> over container-to-container (C2C) networking.</p>
-  <h3>Configuration that must be right</h3>
-  <ul>
-    <li>Use <code>spring-ai-starter-model-openai</code> (not Ollama). Map the binding in <code>application-tanzu.yaml</code>:
-<pre><code>spring.ai.openai.base-url: ${vcap.services.clinical-llm.credentials.endpoint.openai_api_base}
-spring.ai.openai.api-key:  ${vcap.services.clinical-llm.credentials.endpoint.api_key}
-spring.ai.openai.chat.options.model: openai/gpt-oss-20b</code></pre></li>
-    <li>MCP client over streamable HTTP to the internal route: <code>url: http://ehr-mcp.apps.internal:8080</code>, <code>endpoint: /mcp</code>.</li>
-    <li>Keep local-only settings (localhost URLs) in <code>application-local.yaml</code>; a leftover base SSE connection to <code>localhost:8081</code> merges into the Tanzu profile and crashes startup.</li>
-    <li><code>manifest.yaml</code> services: <code>clinical-llm</code> and <code>clinical-mcp-gateway-1</code> (the manifest originally referenced a non-existent <code>clinical-mcp-gateway</code>).</li>
-  </ul>
-  <pre><code>cd pharmacist-agent
-mvn -B clean package
-cf push
-cf add-network-policy pharmacist-agent ehr-mcp --protocol tcp --port 8080</code></pre>
-  <div class="note"><strong>Finding credential key names:</strong> the binding stores credentials as a CredHub reference, so <code>cf env</code> does not show them. Inspect the key names with <code>cf service-key clinical-llm clinical-llm-sk --json</code> (mask the secret values) and read the model from the endpoint's <code>config_url</code>.</div>
+  <h2><span class="n">4</span> Register ehr-mcp with the MCP Gateway</h2>
+  <p>Binding the app to the gateway exposes it at <code>&lt;gateway-url&gt;/ehr-mcp/mcp</code>. This is the only path other components use to reach <code>ehr-mcp</code>.</p>
+  <pre><code>cf bind-service ehr-mcp clinical-mcp-gateway-1 --wait \
+  -c '{"auth":{"mode":"forward_token"},"metadata":{"description":"Hospital EHR MCP server"}}'
+cf restage ehr-mcp --strategy rolling</code></pre>
   <p class="ok">Check:</p>
-  <pre><code>cf logs pharmacist-agent --recent | grep -E "Started|initialize|Server response"
-cf network-policies</code></pre>
+  <pre><code>curl -s -X POST https://clinical-mcp-gateway-1.&lt;apps-domain&gt;/ehr-mcp/mcp \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'     # lists getPatientEhr and checkContraindication</code></pre>
 </section>
 
 <section id="s5">
-  <h2><span class="n">5</span> Deploy triage-orchestrator-agent</h2>
-  <p>Plans the case and calls the pharmacist over A2A (<code>/.well-known/agent-card.json</code> then JSON-RPC <code>/a2a</code>).</p>
-  <ul>
-    <li>Same OpenAI starter and <code>clinical-llm</code> mapping as step 4.</li>
-    <li>Inject Spring's <code>RestClient.Builder</code> (not <code>RestClient.builder()</code>) and set <code>spring.http.client.read-timeout: 120s</code>; the pharmacist makes LLM and MCP calls and exceeds default timeouts.</li>
-    <li><code>A2A_PHARMACIST_AGENT_URL=http://pharmacist-agent.apps.internal:8080</code> in the manifest.</li>
-  </ul>
-  <pre><code>cd triage-orchestrator-agent
+  <h2><span class="n">5</span> Deploy pharmacist-agent</h2>
+  <p>A2A server and MCP client. Uses <code>clinical-llm</code> for reasoning and reaches <code>ehr-mcp</code> only through the MCP Gateway. Internal route only: <code>pharmacist-agent.apps.internal</code>.</p>
+  <p>In <code>pharmacist-agent/manifest.yaml</code>, set <code>MCP_GATEWAY_URL</code> to the dashboard URL from step 2:</p>
+  <pre><code>env:
+  MCP_GATEWAY_URL: https://clinical-mcp-gateway-1.&lt;apps-domain&gt;</code></pre>
+  <pre><code>cd pharmacist-agent
 mvn -B clean package
-cf push
-cf add-network-policy triage-orchestrator-agent pharmacist-agent --protocol tcp --port 8080</code></pre>
-  <div class="warn"><strong>Known model quirk:</strong> <code>gpt-oss-20b</code> occasionally emits a malformed tool name (<code>consultPharmacistAgent&lt;|channel|&gt;commentary</code>), giving a 500. A retry succeeds.</div>
-  <p>The manifest uses <code>random-route: true</code>; the public route is removed in step 8.</p>
+cf push</code></pre>
+  <p class="ok">Check: <code>cf app pharmacist-agent</code> shows 1/1 running and bound services <code>clinical-llm</code> and <code>clinical-mcp-gateway-1</code>.</p>
 </section>
 
 <section id="s6">
-  <h2><span class="n">6</span> Deploy clinical-triage-ui</h2>
-  <p>React SPA served by the <code>nginx_buildpack</code>. nginx proxies <code>/api/</code> to the orchestrator over C2C, so the browser never calls it directly and no CORS setup is needed.</p>
-  <pre><code>cd clinical-triage-ui
-npm ci
-./scripts/stage.sh                               # runs npm run build, then stages dist/ + nginx/nginx.conf + nginx/mime.types into ./deploy
-# nginx/nginx.conf proxies /api/ to http://triage-orchestrator-agent.apps.internal:8080
-
-cf map-route triage-orchestrator-agent apps.internal --hostname triage-orchestrator-agent
-cf push                                          # manifest.yaml: nginx_buildpack, path ./deploy, 128M
-cf add-network-policy clinical-triage-ui triage-orchestrator-agent --protocol tcp --port 8080</code></pre>
-  <div class="warn">The nginx buildpack validates the config in a temp directory, so <code>mime.types</code> must be included in the pushed folder.</div>
+  <h2><span class="n">6</span> Deploy triage-orchestrator-agent</h2>
+  <p>Plans the case with <code>clinical-llm</code> and delegates safety clearance to the pharmacist over A2A. Internal route only: <code>triage-orchestrator-agent.apps.internal</code>.</p>
+  <p>The manifest points A2A at the pharmacist's secure port:</p>
+  <pre><code>env:
+  A2A_PHARMACIST_AGENT_URL: https://pharmacist-agent.apps.internal:61443</code></pre>
+  <pre><code>cd triage-orchestrator-agent
+mvn -B clean package
+cf push
+cf add-network-policy triage-orchestrator-agent pharmacist-agent --protocol tcp --port 61443</code></pre>
+  <p class="ok">Check: <code>cf app triage-orchestrator-agent</code> shows 1/1 running.</p>
 </section>
 
 <section id="s7">
-  <h2><span class="n">7</span> Deploy the SSO gateway</h2>
-  <p><code>clinical-triage-sso-gateway</code> is a Spring Boot app doing OAuth2/OIDC login against <code>clinical-sso</code> and forwarding authenticated requests to the UI. It is the only public entry point.</p>
-  <p>The manifest binds the service with the redirect URI that must match the public route exactly:</p>
-  <pre><code>services:
+  <h2><span class="n">7</span> Deploy clinical-triage-ui</h2>
+  <p>React single-page app served by nginx. nginx proxies <code>/api/</code> to the orchestrator at <code>https://triage-orchestrator-agent.apps.internal:61443</code> (set in <code>nginx/nginx.conf</code>). Internal route only: <code>clinical-triage-ui.apps.internal</code>.</p>
+  <pre><code>cd clinical-triage-ui
+npm ci
+./scripts/stage.sh        # builds the app and stages it, with nginx/nginx.conf and nginx/mime.types, into ./deploy
+cf push
+cf add-network-policy clinical-triage-ui triage-orchestrator-agent --protocol tcp --port 61443</code></pre>
+  <p class="ok">Check: <code>cf app clinical-triage-ui</code> shows 1/1 running.</p>
+</section>
+
+<section id="s8">
+  <h2><span class="n">8</span> Deploy clinical-triage-sso-gateway</h2>
+  <p>Single sign-on front door. Signs users in through <code>clinical-sso</code> (p-identity) and forwards authenticated requests to the UI. It is the only application with a public route.</p>
+  <p>In <code>clinical-triage-sso-gateway/manifest.yaml</code>, the public route and the <code>redirect_uris</code> entry must use the same host:</p>
+  <pre><code>routes:
+  - route: clinical-triage.&lt;apps-domain&gt;
+services:
   - name: clinical-sso
     parameters:
       grant_types: [authorization_code]
       scopes: [openid, profile, email]
       redirect_uris:
-        - https://clinical-triage.apps.west.tnz-field-epc.lvn.broadcom.net/login/oauth2/code/sso</code></pre>
+        - https://clinical-triage.&lt;apps-domain&gt;/login/oauth2/code/sso</code></pre>
   <pre><code>cd clinical-triage-sso-gateway
 mvn -B clean package
-cf push                                          # route: clinical-triage.apps.west.tnz-field-epc.lvn.broadcom.net
+cf push
 cf add-network-policy clinical-triage-sso-gateway clinical-triage-ui --protocol tcp --port 8080</code></pre>
-</section>
-
-<section id="s8">
-  <h2><span class="n">8</span> Lock down: internal routes only</h2>
-  <p>Give the UI an internal route, then remove its public route and the orchestrator's public route. Only the SSO gateway stays public.</p>
-  <pre><code>cf map-route   clinical-triage-ui apps.internal --hostname clinical-triage-ui
-cf unmap-route clinical-triage-ui apps.west.tnz-field-epc.lvn.broadcom.net --hostname &lt;random-ui-host&gt;
-cf delete-route apps.west.tnz-field-epc.lvn.broadcom.net --hostname &lt;random-ui-host&gt; -f
-
-cf unmap-route triage-orchestrator-agent apps.west.tnz-field-epc.lvn.broadcom.net --hostname &lt;random-orchestrator-host&gt;
-cf delete-route apps.west.tnz-field-epc.lvn.broadcom.net --hostname &lt;random-orchestrator-host&gt; -f
-
-cf routes                                        # only clinical-triage.* is on the public domain</code></pre>
-  <h3>Expected network policies</h3>
-  <table>
-    <tr><th>Source</th><th>Destination</th><th>Port</th></tr>
-    <tr><td>clinical-triage-sso-gateway</td><td>clinical-triage-ui</td><td>tcp/8080</td></tr>
-    <tr><td>clinical-triage-ui</td><td>triage-orchestrator-agent</td><td>tcp/8080</td></tr>
-    <tr><td>triage-orchestrator-agent</td><td>pharmacist-agent</td><td>tcp/8080</td></tr>
-    <tr><td>pharmacist-agent</td><td>ehr-mcp</td><td>tcp/8080</td></tr>
-  </table>
-  <div class="note"><code>*.apps.internal</code> routes use C2C networking, which is blocked until a policy allows it.</div>
+  <p class="ok">Check: <code>cf app clinical-triage-sso-gateway</code> shows 1/1 running.</p>
 </section>
 
 <section id="s9">
-  <h2><span class="n">9</span> End-to-end verification</h2>
-  <pre><code>cf apps                                          # all started, 1/1
-cf network-policies
-curl -sI https://clinical-triage.apps.west.tnz-field-epc.lvn.broadcom.net/   # 302 to the platform login</code></pre>
+  <h2><span class="n">9</span> Verify the deployment</h2>
+  <h3>Applications and routes</h3>
+  <pre><code>cf apps               # five apps, each started and 1/1
+cf routes             # only clinical-triage.&lt;apps-domain&gt; is on the public domain</code></pre>
+  <h3>Network policies</h3>
+  <pre><code>cf network-policies</code></pre>
+  <table>
+    <tr><th>Source</th><th>Destination</th><th>Port</th></tr>
+    <tr><td>clinical-triage-sso-gateway</td><td>clinical-triage-ui</td><td>tcp/8080</td></tr>
+    <tr><td>clinical-triage-ui</td><td>triage-orchestrator-agent</td><td>tcp/61443</td></tr>
+    <tr><td>triage-orchestrator-agent</td><td>pharmacist-agent</td><td>tcp/61443</td></tr>
+  </table>
+  <p>There is deliberately no policy to <code>ehr-mcp</code>; the pharmacist reaches it through the MCP Gateway.</p>
+  <h3>Health</h3>
+  <p>Each Spring app uses <code>/actuator/health</code> for liveness and <code>/readiness</code> for readiness, configured in its manifest. All instances should report <code>ready: true</code> in <code>cf app &lt;name&gt;</code>.</p>
+  <h3>End-to-end test</h3>
   <ol>
-    <li>Open the public URL and sign in. This SSO plan authenticates against the platform UAA user store (for example <code>admin</code>).</li>
-    <li>Run the sample case: patient <code>P101</code>, Acute Bacterial Pharyngitis, Amoxicillin 500mg TID.</li>
-    <li>Expect <strong>Not cleared</strong> with a penicillin-allergy rationale and a suggested alternative. Responses take roughly 10–90 seconds; the UI submits an async job (<code>POST /api/triage/jobs</code>) and polls <code>GET /api/triage/jobs/{id}</code> because the platform router closes HTTP requests after 60 seconds.</li>
+    <li>Open <code>https://clinical-triage.&lt;apps-domain&gt;/</code>. You are redirected to the platform login; sign in with a platform UAA user.</li>
+    <li>Submit the sample case: patient <code>P101</code>, diagnosis Acute Bacterial Pharyngitis, prescription Amoxicillin 500mg TID.</li>
+    <li>Expect <strong>Not cleared</strong> with a penicillin-allergy rationale and a suggested alternative. The result appears in about 10 to 90 seconds.</li>
   </ol>
 </section>
 
-<section id="s10">
-  <h2><span class="n">10</span> Troubleshooting</h2>
-  <table>
-    <tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr>
-    <tr><td><code>Routes cannot be mapped to destinations in different spaces</code></td><td>Hostname already owned by a route in another space</td><td>Choose a different hostname; do not delete other spaces' routes.</td></tr>
-    <tr><td>Service create fails: "route … already mapped to an app"</td><td>Broker backing app name already exists</td><td>Use a different service instance name.</td></tr>
-    <tr><td><code>No container can run this application</code></td><td>Plain jar, not a Spring Boot executable jar</td><td>Add <code>spring-boot-maven-plugin</code>; rebuild.</td></tr>
-    <tr><td>MCP server starts but exposes no tools</td><td>No <code>ToolCallbackProvider</code> bean for <code>@Tool</code> methods</td><td>Register <code>MethodToolCallbackProvider</code> with the tool object.</td></tr>
-    <tr><td>Agent crashes with <code>ClosedChannelException</code> / SSE errors</td><td>Server speaks streamable HTTP, client configured for SSE, or a stale localhost connection</td><td>Use <code>streamable-http</code> connections only; move localhost config to a <code>local</code> profile.</td></tr>
-    <tr><td><code>Illegal character in path … ${vcap.services…}</code> or "credential source must be specified"</td><td>Wrong binding key names</td><td>Use <code>credentials.endpoint.openai_api_base</code> and <code>credentials.endpoint.api_key</code>.</td></tr>
-    <tr><td><code>ReadTimeoutException</code> on the A2A call</td><td>Default client timeout too short</td><td>Inject <code>RestClient.Builder</code>; set <code>spring.http.client.read-timeout</code>.</td></tr>
-    <tr><td><code>[emerg] open() mime.types failed</code> during nginx staging</td><td>Config validated in a temp dir</td><td>Ship <code>mime.types</code> with the app.</td></tr>
-    <tr><td><code>cf ssh</code>: host key verification failed</td><td>Platform SSH fingerprint not trusted locally</td><td>Fix the host key trust on the platform; use <code>cf logs</code> meanwhile.</td></tr>
-    <tr><td>504 from the UI on a request</td><td>Agent chain exceeded a timeout</td><td>Retry; review timeouts along the chain.</td></tr>
-  </table>
-  <h3>Useful commands</h3>
-  <pre><code>cf logs &lt;app&gt; --recent
-cf env &lt;app&gt;            # VCAP_SERVICES credentials may show only a CredHub reference
-cf network-policies
-cf routes</code></pre>
-</section>
-
-<footer>Clinical Triage demo · Tanzu Platform for Cloud Foundry</footer>
+<footer>Clinical Triage demo &middot; Tanzu Platform for Cloud Foundry</footer>
 </main>
 </body>
 </html>
